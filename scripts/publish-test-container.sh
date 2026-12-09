@@ -6,8 +6,8 @@ if [[ "$current" != "$GITHUB_SHA" ]]; then
   echo 'Superseded build; TEST channel unchanged'
   exit 0
 fi
-test "$(docker image inspect "$QUALIFIED_REF" --format '{{.Id}}')" = "$QUALIFIED_ID"
-test "$(docker image inspect "$QUALIFIED_REF" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')" = "$GITHUB_SHA"
+[[ "$(docker image inspect "$QUALIFIED_REF" --format '{{.Id}}')" == "$QUALIFIED_ID" ]]
+[[ "$(docker image inspect "$QUALIFIED_REF" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')" == "$GITHUB_SHA" ]]
 variant=${IMAGE_VARIANT:-runtime}
 [[ "$variant" == runtime || "$variant" == core ]]
 channel="ghcr.io/${GITHUB_REPOSITORY,,}/$variant:test"
@@ -22,8 +22,8 @@ digest=$(awk '/digest: sha256:/ {print $3}' <<< "$pushed")
 [[ "$(docker buildx imagetools inspect "$channel" --format '{{printf "%s" .Manifest.Digest}}')" == "$digest" ]]
 owner_tag="${channel%:test}:sha-$GITHUB_SHA"
 docker buildx imagetools create --prefer-index=false --tag "$owner_tag" "$channel"
-test "$(docker buildx imagetools inspect "$owner_tag" --format '{{printf "%s" .Manifest.Digest}}')" = "$digest"
+[[ "$(docker buildx imagetools inspect "$owner_tag" --format '{{printf "%s" .Manifest.Digest}}')" == "$digest" ]]
 printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
 docker pull "$channel"
-test "$(docker image inspect "$channel" --format '{{.Id}}')" = "$QUALIFIED_ID"
+[[ "$(docker image inspect "$channel" --format '{{.Id}}')" == "$QUALIFIED_ID" ]]
 echo "$channel tracks validated main $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

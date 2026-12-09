@@ -47,15 +47,16 @@ def create_app(
             await user_consumer.start()
             app.state.event_consumer = user_consumer
 
-        yield
-
-        event_consumer = getattr(app.state, "event_consumer", None)
-        if event_consumer is not None:
-            await event_consumer.stop()
-        await engine.dispose()
-        owner=app.state.accounting
-        if owner is not None and hasattr(owner.backend,"aclose"):
-            await owner.backend.aclose()
+        try:
+            yield
+        finally:
+            event_consumer = getattr(app.state, "event_consumer", None)
+            if event_consumer is not None:
+                await event_consumer.stop()
+            await engine.dispose()
+            owner=app.state.accounting
+            if owner is not None and hasattr(owner.backend,"aclose"):
+                await owner.backend.aclose()
 
     app = FastAPI(
         lifespan=lifespan,
