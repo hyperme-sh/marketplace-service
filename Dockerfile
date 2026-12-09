@@ -1,6 +1,6 @@
 FROM python:3.13-slim-bookworm AS install
 COPY wheels /wheels
-RUN --network=none python -m pip install --no-index --no-deps --no-cache-dir --prefix=/runtime /wheels/*.whl
+RUN --network=none python -m pip install --only-binary=:all: --no-index --no-deps --no-cache-dir --prefix=/runtime /wheels/*.whl
 RUN rm -rf /runtime/share/jupyter
 FROM python:3.13-slim-bookworm AS notices
 COPY --from=install /runtime /usr/local

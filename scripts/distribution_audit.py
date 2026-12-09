@@ -13,7 +13,7 @@ from urllib.parse import urlsplit, parse_qs
 
 PUBLIC_GIT = {'controlplane-accounting': 'hyperme-sh/controlplane-accounting', 'auth-service': 'hyperme-sh/auth-service', 'controlplane-api': 'hyperme-sh/controlplane-api', 'controlplane-core': 'hyperme-sh/controlplane-core', 'controlplane-db': 'hyperme-sh/controlplane-db', 'controlplane-events': 'hyperme-sh/controlplane-events', 'controlplane-identity': 'hyperme-sh/controlplane-identity', 'controlplane-tenancy': 'hyperme-sh/controlplane-tenancy', 'operator-ban-store': 'hyperme-sh/user-service', 'spanopticon-models': 'hyperme-sh/controlplane-models'}
 PRIVATE_PARTS = {'.git', '.aws', '.azure', '.ssh', 'private-rules', 'review-data', 'node_modules'}
-PRIVATE_VALUE = re.compile(r'(?<![a-z0-9-])(?:acrfyber[a-z0-9]*\.azurecr\.io|[a-z0-9-]+\.privatelink\.[a-z0-9.-]+|[a-z0-9-]+\.ts\.net)', re.I)
+PRIVATE_VALUE = re.compile(r'(?<![a-z0-9-])(?:acrfyber[a-z0-9]{0,56}\.azurecr\.io|[a-z0-9-]{1,63}\.(?:privatelink\.[a-z0-9.-]|ts\.net))', re.I)
 
 
 # Import roots used by the service.
@@ -106,7 +106,8 @@ def unpack_image(archive, destination, *, enforce_user=True):
                     # No links/devices are materialized; scan regular bytes in every layer.
                     if member.isfile() or member.isdir():members.append(member)
                 layer.extractall(target,members=members,filter='data')
-        (destination/"image-config.json").write_text(json.dumps(config,indent=2))
+        with (destination / "image-config.json").open("x") as metadata:
+            json.dump(config, metadata, indent=2)
         return {"layers":len(manifest[0]["Layers"]),"user":config.get("config",{}).get("User", "")}
 
 

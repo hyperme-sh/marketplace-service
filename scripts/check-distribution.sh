@@ -20,7 +20,7 @@ git archive HEAD | tar -xf - -C "$scratch/source"
 "$python" scripts/distribution_audit.py source "$scratch/source"
 version=8.30.1
 archive="gitleaks_${version}_linux_x64.tar.gz"
-curl --fail --silent --show-error --location "https://github.com/gitleaks/gitleaks/releases/download/v${version}/${archive}" -o "$scratch/$archive"
+curl --fail --silent --show-error --location --proto "=https" --proto-redir "=https" "https://github.com/gitleaks/gitleaks/releases/download/v${version}/${archive}" -o "$scratch/$archive"
 printf '%s  %s\n' 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb "$scratch/$archive" | sha256sum --check
 tar -xzf "$scratch/$archive" -C "$scratch/tool" gitleaks
 scan() {
@@ -48,7 +48,7 @@ if [[ "$owned_image" == 1 ]]; then
   docker build "${ci_labels[@]}" --network none --build-arg "SOURCE_SHA=$(git rev-parse HEAD)" \
     --tag "$image" "$RUNTIME_CONTEXT"
 fi
-test "$(docker image inspect "$image" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')" = "$(git rev-parse HEAD)"
+[[ "$(docker image inspect "$image" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')" == "$(git rev-parse HEAD)" ]]
 docker save --output "$scratch/image.tar" "$image"
 python3 scripts/assert-no-source-bundles.py "$scratch/image.tar"
 "$python" scripts/distribution_audit.py image "$scratch/image.tar" --output "$scratch/layers"
