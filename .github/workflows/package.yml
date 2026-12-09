@@ -1,0 +1,65 @@
+name: Runtime container
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: moving-runtime-test
+  cancel-in-progress: false
+jobs:
+  package:
+    outputs:
+      digest: ${{ steps.registry.outputs.digest }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Prepare disposable runtime context
+        run: |
+          echo "RUNTIME_CONTEXT=$(mktemp -d "$RUNNER_TEMP/runtime-context.XXXXXX")" >> "$GITHUB_ENV"
+          echo "DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/runtime-login.XXXXXX")" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
+        with:
+          version: '0.11.26'
+          python-version: '3.13'
+      - name: Validate marketplace package
+        run: bash scripts/check-package.sh
+      - name: Build runtime without registry credentials
+        run: |
+          set -euo pipefail
+          image="marketplace-service:ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker build --network none --build-arg SOURCE_SHA="$GITHUB_SHA" -t "$image" "$RUNTIME_CONTEXT"
+          docker run --rm --network none --entrypoint python "$image" -c 'import marketplace_service.app, uvicorn'
+          bash scripts/check-distribution.sh --image "$image"
+          echo "QUALIFIED_REF=$image" >> "$GITHUB_ENV"
+          echo "QUALIFIED_ID=$(docker image inspect "$image" --format '{{.Id}}')" >> "$GITHUB_ENV"
+      - name: Advance moving TEST channel
+        id: registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish-test-container.sh
+      - name: Clean job-local files and image
+        if: always()
+        run: |
+          docker image rm "marketplace-service:ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "ghcr.io/${GITHUB_REPOSITORY,,}/runtime:test" >/dev/null 2>&1 || true
+          test -z "${RUNTIME_CONTEXT:-}" || rm -rf -- "$RUNTIME_CONTEXT"
+          test -z "${DOCKER_CONFIG:-}" || rm -rf -- "$DOCKER_CONFIG"
+
+  acr-qualification:
+    name: Qualified OCI ${{ needs.package.outputs.digest }}
+    needs: package
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.package.outputs.digest != ''
+    permissions: {}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Confirm the qualified manifest identifier
+        env:
+          DIGEST: ${{ needs.package.outputs.digest }}
+        run: '[[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]'

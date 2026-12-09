@@ -1,0 +1,173 @@
+name: Publish the qualified runtime version to Azure
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Existing authorized vX.Y.Z source tag
+        required: true
+        type: string
+      test_run:
+        description: Successful runtime qualification run for this version
+        required: true
+        type: string
+      verify_only:
+        description: Verify an untagged candidate without copying an image
+        default: false
+        type: boolean
+
+permissions: {}
+concurrency:
+  group: ${{ inputs.verify_only && format('acr-runtime-verify-{0}', github.ref) || 'acr-runtime-version-mirror' }}
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    if: github.ref_type == 'branch' && (github.ref == 'refs/heads/main' || inputs.verify_only)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    env:
+      VERSION_TAG: ${{ inputs.version }}
+      TEST_RUN: ${{ inputs.test_run }}
+      VERIFY_ONLY: ${{ inputs.verify_only }}
+    outputs:
+      digest: ${{ steps.manifest.outputs.digest }}
+      manifest: ${{ steps.manifest.outputs.manifest }}
+      bundle: ${{ steps.bundle.outputs.bundle }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Bind the release manifest to successful TEST qualification
+        id: manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$TEST_RUN" =~ ^[1-9][0-9]{0,19}$ ]]
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TEST_RUN")
+          revision=$(jq -er '
+            select(.head_branch == "main" and .event == "push"
+                   and .path == ".github/workflows/package.yml" and .conclusion == "success")
+            | .head_sha | select(test("^[a-f0-9]{40}$"))
+          ' <<< "$run")
+          attempt=$(jq -er '.run_attempt | select(type == "number" and . > 0)' <<< "$run")
+          if [[ "$VERIFY_ONLY" != true ]]; then
+            [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION_TAG" --jq .ref)" == "refs/tags/$VERSION_TAG" ]]
+            [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$VERSION_TAG" --jq .sha)" == "$revision" ]]
+            gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/version-policy.yml/runs" \
+              -f event=push -f branch="$VERSION_TAG" -f head_sha="$revision" --paginate --slurp |
+              jq -e --arg tag "$VERSION_TAG" --arg sha "$revision" '
+                [.[].workflow_runs[] | select(.head_branch == $tag and .head_sha == $sha and .event == "push")]
+                | max_by(.id) | .conclusion == "success"
+              ' >/dev/null
+          fi
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GITHUB_REPOSITORY/contents/pyproject.toml?ref=$revision" |
+            python3 -c 'import sys, tomllib; sys.exit(tomllib.loads(sys.stdin.read())["project"]["version"] != sys.argv[1])' "${VERSION_TAG#v}"
+          digest=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$TEST_RUN/attempts/$attempt/jobs" |
+            jq -er '[.[].jobs[] | select(.conclusion == "success" and (.name | test("^Qualified OCI sha256:[a-f0-9]{64}$")))
+              | .name | sub("^Qualified OCI "; "")] | select(length == 1) | .[0]')
+          work="$RUNNER_TEMP/acr-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir -m 700 -- "$work"
+          path="$work/runtime-release-manifest.json"
+          jq -cn --arg repository "$GITHUB_REPOSITORY" --arg image "ghcr.io/hyperme-sh/marketplace-service/runtime" \
+            --arg source_sha "$revision" --arg version "$VERSION_TAG" --arg digest "$digest" \
+            --arg test_run_id "$TEST_RUN" --arg acr_repository "marketplace-service" \
+            '{schema:1, $repository, $image, $acr_repository, $version, $source_sha, $digest, $test_run_id}' > "$path"
+          printf 'digest=%s\npath=%s\nmanifest=%s\n' "$digest" "$path" "$(base64 -w0 "$path")" >> "$GITHUB_OUTPUT"
+      - name: Sign with GitHub's private Sigstore and export the bundle
+        id: bundle
+        env:
+          MANIFEST_PATH: ${{ steps.manifest.outputs.path }}
+          NPM_CONFIG_USERCONFIG: /dev/null
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=$(dirname -- "$MANIFEST_PATH")
+          npm ci --prefix .github/runtime-attestation --ignore-scripts --no-audit --no-fund \
+            --registry https://registry.npmjs.org/ --cache "$work/npm-cache"
+          node .github/runtime-attestation/sign.mjs "$MANIFEST_PATH" "$work/bundle.json"
+          printf 'bundle=%s\n' "$(base64 -w0 "$work/bundle.json")" >> "$GITHUB_OUTPUT"
+      - name: Remove job-local files
+        if: always()
+        run: |
+          rm -rf -- "$RUNNER_TEMP/acr-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            .github/runtime-attestation/node_modules
+
+  verify:
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION_TAG: ${{ inputs.version }}
+      TEST_RUN: ${{ inputs.test_run }}
+      VERIFY_ONLY: ${{ inputs.verify_only }}
+      DIGEST: ${{ needs.sign.outputs.digest }}
+      MANIFEST: ${{ needs.sign.outputs.manifest }}
+      BUNDLE: ${{ needs.sign.outputs.bundle }}
+    steps:
+      - name: Verify the signed release manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "$RUNNER_TEMP/acr-verify.XXXXXXXX")
+          trap 'rm -rf -- "$work"' EXIT
+          printf '%s' "$MANIFEST" | base64 -d > "$work/runtime-release-manifest.json"
+          printf '%s' "$BUNDLE" | base64 -d > "$work/bundle.json"
+          gh attestation trusted-root --hostname github.com > "$work/trusted-root.jsonl"
+          gh attestation verify "$work/runtime-release-manifest.json" --repo "$GITHUB_REPOSITORY" \
+            --bundle "$work/bundle.json" --custom-trusted-root "$work/trusted-root.jsonl" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/publish-azure-runtime.yml" \
+            --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --signer-digest "$GITHUB_SHA" \
+            --format json > "$work/verified.json"
+          jq -e --arg repository_id "$GITHUB_REPOSITORY_ID" '
+            [.[] | .verificationResult.signature.certificate.sourceRepositoryIdentifier]
+            == [$repository_id]' "$work/verified.json" >/dev/null
+          if [[ "$VERIFY_ONLY" == true ]]; then
+            revision=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TEST_RUN" --jq .head_sha)
+          else
+            revision=$(gh api "repos/$GITHUB_REPOSITORY/commits/$VERSION_TAG" --jq .sha)
+          fi
+          jq -e --arg repo "$GITHUB_REPOSITORY" --arg sha "$revision" --arg version "$VERSION_TAG" \
+            --arg digest "$DIGEST" --arg run "$TEST_RUN" '
+            .schema == 1 and .repository == $repo and .source_sha == $sha and .version == $version
+            and .digest == $digest and .test_run_id == $run
+            and .image == "ghcr.io/hyperme-sh/marketplace-service/runtime" and .acr_repository == "marketplace-service"
+            ' "$work/runtime-release-manifest.json" >/dev/null
+          printf 'Verified %s %s at %s, OCI %s (qualification run %s)\n' \
+            "$GITHUB_REPOSITORY" "$VERSION_TAG" "$revision" "$DIGEST" "$TEST_RUN" | tee -a "$GITHUB_STEP_SUMMARY"
+          {
+            printf '\n### Signed manifest\n\n```json\n'
+            cat "$work/runtime-release-manifest.json"
+            printf '```\n\n### Verified Sigstore bundle\n\n```json\n'
+            cat "$work/bundle.json"
+            printf '```\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    if: github.ref == 'refs/heads/main' && !inputs.verify_only
+    needs: [sign, verify]
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: ./.github/workflows/publish-azure-runtime-image.yml
+    with:
+      version: ${{ inputs.version }}
+      digest: ${{ needs.sign.outputs.digest }}
+      manifest: ${{ needs.sign.outputs.manifest }}

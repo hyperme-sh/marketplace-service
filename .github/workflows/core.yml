@@ -1,0 +1,52 @@
+name: Neutral container
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: moving-core-test
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
+        with:
+          version: '0.11.26'
+          python-version: '3.13'
+      - name: Qualify source, wheel and rebuilt source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          export RUNTIME_CONTEXT=$(mktemp -d "$RUNNER_TEMP/runtime-context.XXXXXX")
+          export DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/runtime-login.XXXXXX")
+          image="marketplace-service:pr-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          echo "RUNTIME_CONTEXT=$RUNTIME_CONTEXT" >> "$GITHUB_ENV"
+          echo "DOCKER_CONFIG=$DOCKER_CONFIG" >> "$GITHUB_ENV"
+          echo "QUALIFIED_REF=$image" >> "$GITHUB_ENV"
+          bash scripts/check-package.sh --fixtures
+          docker build --network none --build-arg SOURCE_SHA="$GITHUB_SHA" -t "$image" "$RUNTIME_CONTEXT"
+          docker run --rm --network none --entrypoint python "$image" -c 'import marketplace_service.app, uvicorn'
+          bash scripts/check-distribution.sh --image "$image"
+          echo "QUALIFIED_ID=$(docker image inspect "$image" --format '{{.Id}}')" >> "$GITHUB_ENV"
+      - name: Publish and verify qualified neutral TEST container
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE_VARIANT: core
+        run: bash scripts/publish-test-container.sh
+      - name: Clean job-local files
+        if: always()
+        run: |
+          docker image rm "marketplace-service:pr-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "ghcr.io/${GITHUB_REPOSITORY,,}/core:test" >/dev/null 2>&1 || true
+          test -z "${RUNTIME_CONTEXT:-}" || rm -rf -- "$RUNTIME_CONTEXT"
+          test -z "${DOCKER_CONFIG:-}" || rm -rf -- "$DOCKER_CONFIG"
+

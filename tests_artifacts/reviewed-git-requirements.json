@@ -1,0 +1,32 @@
+{
+  "auth-service": [
+    "controlplane-api @ git+https://github.com/hyperme-sh/controlplane-api.git@v0.23.0",
+    "controlplane-core @ git+https://github.com/hyperme-sh/controlplane-core.git@v0.1.2",
+    "controlplane-db @ git+https://github.com/hyperme-sh/controlplane-db.git@v0.1.0",
+    "controlplane-events @ git+https://github.com/hyperme-sh/controlplane-events.git@v0.1.2",
+    "controlplane-identity @ git+https://github.com/hyperme-sh/controlplane-identity.git@v0.15.0",
+    "controlplane-tenancy @ git+https://github.com/hyperme-sh/controlplane-tenancy.git@v0.14.0"
+  ],
+  "controlplane-api": [
+    "controlplane-events @ git+https://github.com/hyperme-sh/controlplane-events.git@v0.1.2",
+    "controlplane-identity @ git+https://github.com/hyperme-sh/controlplane-identity.git@v0.15.0"
+  ],
+  "controlplane-core": [
+    "controlplane-api @ git+https://github.com/hyperme-sh/controlplane-api.git@v0.23.0",
+    "controlplane-db @ git+https://github.com/hyperme-sh/controlplane-db.git@v0.1.0",
+    "controlplane-events @ git+https://github.com/hyperme-sh/controlplane-events.git@v0.1.2",
+    "controlplane-identity @ git+https://github.com/hyperme-sh/controlplane-identity.git@v0.15.0",
+    "controlplane-tenancy @ git+https://github.com/hyperme-sh/controlplane-tenancy.git@v0.14.0",
+    "operator-ban-store @ git+https://github.com/hyperme-sh/user-service.git@v0.1.2#subdirectory=core/user-service/contracts"
+  ],
+  "controlplane-db": [],
+  "controlplane-events": [],
+  "controlplane-identity": [],
+  "controlplane-tenancy": [
+    "controlplane-db @ git+https://github.com/hyperme-sh/controlplane-db.git@v0.1.0"
+  ],
+  "operator-ban-store": [],
+  "spanopticon-models": [
+    "controlplane-proto @ git+https://github.com/hyperme-sh/controlplane-proto.git@v0.2.0 ; extra == 'grpc'"
+  ]
+}

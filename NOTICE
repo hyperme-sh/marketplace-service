@@ -1,0 +1,23 @@
+Hypermesh Marketplace service
+Copyright 2026 Fyber Labs
+
+Licensed under the Apache License, Version 2.0. See LICENSE.
+Third-party dependencies retain their own licenses and notices.
+Python and Debian notices remain at their system locations.
+
+Owner legal-text verification tooling is adapted from hyperme-sh/ai-service
+and hyperme-sh/plane (Apache-2.0).
+
+Container distributions preserve third-party license and notice texts under
+/usr/share/doc/marketplace-service/third-party, indexed by installed version and hash.
+These texts retain upstream attribution; they do not relicense dependencies.
+Python and Debian notices remain in their system locations.
+
+Source pairing and replacement tooling is adapted from hyperme-sh/ai-service,
+hyperme-sh/oracles and
+hyperme-sh/plane. Corresponding source materials and recipient
+instructions travel under /usr/share/doc/marketplace-service/sources.
+
+Historical distribution review tooling is adapted from hyperme-sh/ai-service,
+hyperme-sh/plane, Fyber Labs verification tooling and hyperme-sh/oracles
+(Apache-2.0). Upstream attribution remains intact.

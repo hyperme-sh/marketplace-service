@@ -1,0 +1,43 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "marketplace-service"
+version = "0.2.0"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.13"
+dependencies = [
+    "controlplane-accounting @ git+https://github.com/hyperme-sh/controlplane-accounting.git@v0.6.0",
+    "controlplane-api @ git+https://github.com/hyperme-sh/controlplane-api.git@v0.23.0",
+    "auth-service @ git+https://github.com/hyperme-sh/auth-service.git@v0.2.5",
+    "controlplane-core @ git+https://github.com/hyperme-sh/controlplane-core.git@v0.1.2",
+    "controlplane-db @ git+https://github.com/hyperme-sh/controlplane-db.git@v0.1.0",
+    "controlplane-events @ git+https://github.com/hyperme-sh/controlplane-events.git@v0.1.2",
+    "spanopticon-models @ git+https://github.com/hyperme-sh/controlplane-models.git@v0.2.0",
+    "controlplane-identity @ git+https://github.com/hyperme-sh/controlplane-identity.git@v0.15.0",
+]
+
+[dependency-groups]
+dev = [
+    "asgi-lifespan>=2.1.0",
+    "httpx>=0.28.0",
+    "pytest>=8.4.0",
+    "pytest-asyncio>=1.2.0",
+    "respx>=0.22.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/marketplace_service"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/licenses", "/.github/workflows/third-party-notices", "/LICENSE", "/NOTICE", "/tests_artifacts", "/tests_tools", "/src", "/tests", "/scripts", "/pyproject.toml", "/uv.lock", "/README.md"]
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

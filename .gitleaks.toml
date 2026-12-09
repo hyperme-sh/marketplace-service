@@ -1,0 +1,17 @@
+[extend]
+useDefault = true
+[[rules]]
+id = "generic-api-key"
+[[rules.allowlists]]
+description = "Public signing fingerprint from the official Python base image"
+condition = "AND"
+paths = ['image-config\.json$']
+regexTarget = "line"
+regexes = ['GPG_KEY=7169605F62C751356D054A26A821E680E5FA6305']
+
+[[rules.allowlists]]
+description = "Exact reviewed auth source file SHA256 values in notice metadata"
+condition = "AND"
+paths = ['auth-service/source\.json$', '/usr/share/doc/marketplace-service/third-party/index\.json$']
+regexTarget = "line"
+regexes = ['"auth_service/(keycloak_oidc|token_validation)\.py": "(5f8c0707563ffdf3cadbe50324f7091145f65b1ed4f08d3e971a034c930d6474|b7323a9683fc5d9ea29dfbb2c8511bbbe9cdef26144a4eee901d1fb52745af0b|de79e5543ac89fcd0c28615241dc7711fdb279771fd6a07d9324954aa36bd5e8)"']

@@ -1,0 +1,29 @@
+name: Package preparation
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
+        with:
+          version: '0.11.26'
+          python-version: '3.13'
+      - name: Qualify source, wheel and rebuilt source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          export RUNTIME_CONTEXT=$(mktemp -d "$RUNNER_TEMP/runtime-context.XXXXXX")
+          export DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/runtime-login.XXXXXX")
+          image="marketplace-service:pr-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          trap 'docker image rm "$image" >/dev/null 2>&1 || true; rm -rf -- "$RUNTIME_CONTEXT" "$DOCKER_CONFIG"' EXIT
+          bash scripts/check-package.sh --fixtures
+          docker build --network none --build-arg SOURCE_SHA="$GITHUB_SHA" -t "$image" "$RUNTIME_CONTEXT"
+          bash scripts/check-distribution.sh --image "$image"

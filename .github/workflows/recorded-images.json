@@ -1,0 +1,53 @@
+{
+  "images": [
+    {
+      "repository": "hyperme-sh/marketplace-service/runtime",
+      "digest": "sha256:3f5ee617f9f5a04256ff330ef6c2b33cc0056750e8067f4fef4886a65faafdd1",
+      "published_commit": "e6659c80f7a3ef5bde3aca0ebafd299267af0b33",
+      "run_url": "https://github.com/hyperme-sh/marketplace-service/actions/runs/43679028183"
+    },
+    {
+      "repository": "hyperme-sh/marketplace-service/core",
+      "digest": "sha256:7ad88e727e800ff945c3306e0ea3de0addf5ae68297dbf0ceb1ceaf8c179ef7f",
+      "published_commit": "e6659c80f7a3ef5bde3aca0ebafd299267af0b33",
+      "run_url": "https://github.com/hyperme-sh/marketplace-service/actions/runs/43679028146"
+    },
+    {
+      "repository": "hyperme-sh/marketplace-service/core",
+      "digest": "sha256:8e69ba0cf965d0f5fc2bc09fa978537b96c54cc08f7f88aa664441b77dac0fd4",
+      "published_commit": "e86d180d36e0bb0ad1ff04dc33b496a5160600f3",
+      "run_url": "https://github.com/hyperme-sh/marketplace-service/actions/runs/43678116067"
+    },
+    {
+      "repository": "hyperme-sh/marketplace-service/runtime",
+      "digest": "sha256:2e6b2fea06199e825fbde15c86c942ccc878ae522f54551b077c3f5d845d19fe",
+      "published_commit": "e86d180d36e0bb0ad1ff04dc33b496a5160600f3",
+      "run_url": "https://github.com/hyperme-sh/marketplace-service/actions/runs/43678116057"
+    },
+    {
+      "repository": "hyperme-sh/marketplace-service/core",
+      "digest": "sha256:d70593f81647e7cc197e9f6c86193bcf66578712fd5a15aa610024c55f3e8d2b",
+      "published_commit": "7d1fa0dd7b9324412b4d2a77dbaa4910d8d5f812",
+      "run_url": "https://github.com/hyperme-sh/marketplace-service/actions/runs/43677628946"
+    },
+    {
+      "repository": "hyperme-sh/marketplace-service/runtime",
+      "digest": "sha256:2c0afdad335fa4564520192e5a850313ebbc44a229b5f78428dcd4d80191d8a9",
+      "published_commit": "bd5aa03208c5e1bf64c35ef53f4f4e28e17ca887",
+      "run_url": "https://github.com/hyperme-sh/marketplace-service/actions/runs/43676435065"
+    },
+    {
+      "repository": "hyperme-sh/marketplace-service/core",
+      "digest": "sha256:b490e84e573b055e04f4cb54cadac0b349983716e258dcf71c7d9f21704e4387",
+      "published_commit": "bd5aa03208c5e1bf64c35ef53f4f4e28e17ca887",
+      "run_url": "https://github.com/hyperme-sh/marketplace-service/actions/runs/43676434857"
+    },
+    {
+      "repository": "hyperme-sh/marketplace-service/runtime",
+      "digest": "sha256:185409e71fba3141a983d28c147a6988b7b9e054870a0f0eb81e418e2c804152",
+      "published_commit": "d814b1447cb564936f4a1239bab241c36c6637d3",
+      "run_url": "https://github.com/hyperme-sh/marketplace-service/actions/runs/43674322159"
+    }
+  ],
+  "scope": "Successful retained runtime/core publication logs; selected digests require fresh static scans"
+}
