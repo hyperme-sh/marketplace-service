@@ -46,7 +46,7 @@ jobs:
       - name: Clean job-local files
         if: always()
         run: |
-          docker image rm "marketplace-service:pr-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "ghcr.io/${GITHUB_REPOSITORY,,}/core:test" >/dev/null 2>&1 || true
+          docker image rm "marketplace-service:pr-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "ghcr.io/${GITHUB_REPOSITORY,,}/core:latest" >/dev/null 2>&1 || true
           test -z "${RUNTIME_CONTEXT:-}" || rm -rf -- "$RUNTIME_CONTEXT"
           test -z "${DOCKER_CONFIG:-}" || rm -rf -- "$DOCKER_CONFIG"
 

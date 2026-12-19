@@ -69,6 +69,7 @@ jobs:
           }
           manifest_missing() {
             local ref=$1 error
+            [[ -f "$DOCKER_CONFIG/lookup.err" ]] || return 1
             error=$(cat "$DOCKER_CONFIG/lookup.err")
             [[ "$error" == "ERROR: $ref: not found" || "$error" == "$ref: not found" ||
                "$error" == "no such manifest: $ref" || "$error" == "manifest unknown" ]]
@@ -85,12 +86,27 @@ jobs:
               return 1
             fi
           }
-          input="$source"
-          if ! manifest_digest "$source" 2>"$DOCKER_CONFIG/lookup.err" >/dev/null; then
-            manifest_missing "$source"
-            revision=$(printf '%s' "$MANIFEST" | base64 -d | jq -er '.source_sha')
-            [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
-            input="$repository:sha-$revision"
+          revision=$(printf '%s' "$MANIFEST" | base64 -d | jq -er '.source_sha')
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          input=""
+          for candidate in "$source" "$repository:sha-$revision" "$repository:latest" "$repository:test"; do
+            if observed=$(manifest_digest "$candidate" 2>"$DOCKER_CONFIG/lookup.err"); then
+              if [[ "$observed" == "$DIGEST" ]]; then
+                input="$candidate"
+                break
+              fi
+              if [[ "$candidate" == "$source" || "$candidate" == "$repository:sha-$revision" ]]; then
+                echo "Registry tag $candidate references a different digest" >&2
+                return 1
+              fi
+            elif ! manifest_missing "$candidate"; then
+              echo 'Unable to establish the registry version tag state' >&2
+              return 1
+            fi
+          done
+          if [[ -z "$input" ]]; then
+            echo 'No registry tag matches the signed digest' >&2
+            return 1
           fi
           snapshot="$DOCKER_CONFIG/verified"
           mkdir -m 700 -- "$snapshot"
