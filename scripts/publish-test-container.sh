@@ -34,26 +34,53 @@ moving="ghcr.io/${GITHUB_REPOSITORY,,}/$variant:latest"
 immutable="ghcr.io/${GITHUB_REPOSITORY,,}/$variant:sha-$GITHUB_SHA"
 
 : "${DOCKER_CONFIG:?isolated job login directory required}"
+lookup_err="$DOCKER_CONFIG/lookup.err"
 trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
 printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+manifest_digest() {
+  docker buildx imagetools inspect "$1" --format '{{printf "%s" .Manifest.Digest}}'
+}
+
+manifest_missing() {
+  local ref=$1 error
+  [[ -f "$lookup_err" ]] || return 1
+  error=$(cat "$lookup_err")
+  [[ "$error" == "ERROR: $ref: not found" || "$error" == "$ref: not found" ||
+     "$error" == "no such manifest: $ref" || "$error" == "manifest unknown" ]]
+}
+
+immutable_reuse=false
+if observed=$(manifest_digest "$immutable" 2>"$lookup_err"); then
+  if ! docker pull "$immutable" >/dev/null; then
+    echo "Unable to pull existing immutable tag $immutable" >&2
+    exit 1
+  fi
+  existing_id=$(docker image inspect "$immutable" --format '{{.Id}}')
+  if [[ "$existing_id" != "$QUALIFIED_ID" ]]; then
+    echo "Refusing to overwrite $immutable with a different image" >&2
+    exit 1
+  fi
+  immutable_reuse=true
+elif manifest_missing "$immutable"; then
+  :
+else
+  echo 'Unable to inspect immutable registry tag' >&2
+  exit 1
+fi
 
 docker tag "$QUALIFIED_ID" "$moving"
 pushed=$(docker push "$moving")
 printf '%s\n' "$pushed"
 digest=$(awk '/digest: sha256:/ {print $3}' <<< "$pushed")
 [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
-[[ "$(docker buildx imagetools inspect "$moving" --format '{{printf "%s" .Manifest.Digest}}')" == "$digest" ]]
+[[ "$(manifest_digest "$moving")" == "$digest" ]]
 
-if docker pull "$immutable" >/dev/null 2>&1; then
-  existing_id=$(docker image inspect "$immutable" --format '{{.Id}}')
-  if [[ "$existing_id" != "$QUALIFIED_ID" ]]; then
-    echo "Refusing to overwrite $immutable with a different image" >&2
-    exit 1
-  fi
-  [[ "$(docker buildx imagetools inspect "$immutable" --format '{{printf "%s" .Manifest.Digest}}')" == "$digest" ]]
+if [[ "$immutable_reuse" == true ]]; then
+  [[ "$(manifest_digest "$immutable")" == "$digest" ]]
 else
   docker buildx imagetools create --prefer-index=false --tag "$immutable" "$moving"
-  [[ "$(docker buildx imagetools inspect "$immutable" --format '{{printf "%s" .Manifest.Digest}}')" == "$digest" ]]
+  [[ "$(manifest_digest "$immutable")" == "$digest" ]]
 fi
 
 printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"

@@ -15,16 +15,38 @@ docker() {
  'image inspect')
  if [[ "$*" == *org.opencontainers.image.revision* ]]; then printf '%s\\n' "$IMAGE_REVISION";
  else printf '%s\\n' "$IMAGE_ID"; fi ;;
- 'login '*) cat >/dev/null ;;
- 'push '*) printf '%s\\n' "$2" >> "$CALLS"; printf 'latest: digest: %s size: 1\\n' "$PUSH_DIGEST" ;;
- 'pull '*)
- if [[ "$2" == *:sha-* && "$SHA_EXISTS" == 1 ]]; then printf '%s\\n' "$2" >> "$PULLS"; return 0; fi
- if [[ "$2" == *:sha-* ]]; then return 1; fi
+ 'login'*) cat >/dev/null ;;
+ 'push'*) printf '%s\\n' "$2" >> "$CALLS"; printf 'latest: digest: %s size: 1\\n' "$PUSH_DIGEST" ;;
+ 'pull'*)
+ if [[ "$2" == *:sha-* ]]; then
+   case "$SHA_PULL" in
+     ok) printf '%s\\n' "$2" >> "$PULLS"; return 0 ;;
+     fail) return 1 ;;
+     *) return 1 ;;
+   esac
+ fi
  printf '%s\\n' "$2" >> "$PULLS"; return 0 ;;
  'buildx imagetools')
  if [[ "$*" == *create* ]]; then printf '%s\\n' create >> "$IMAGETOOLS"; fi
- printf '%s\\n' "$PUSH_DIGEST" ;;
- *) : ;;
+ if [[ "$3" == inspect ]]; then
+   if [[ "$4" == *:sha-* ]]; then
+    if [[ "$SHA_LOOKUP" == missing && -f "$IMAGETOOLS" ]]; then
+     printf '%s\\n' "$PUSH_DIGEST"
+    else
+     case "$SHA_LOOKUP" in
+      missing) printf 'ERROR: %s: not found\\n' "$4" >&2; return 1 ;;
+      transient) printf 'ERROR: authentication required\\n' >&2; return 1 ;;
+      present) printf '%s\\n' "$PUSH_DIGEST" ;;
+     esac
+    fi
+   else
+    printf '%s\\n' "$PUSH_DIGEST"
+   fi
+ fi
+ return 0 ;;
+ 'tag'*) return 0 ;;
+ 'logout'*) return 0 ;;
+ *) return 1 ;;
  esac
 }
 ''' + extra
@@ -43,8 +65,9 @@ def test_publish_only_current_validated_main(tmp_path,variant,latest,revision,im
              GITHUB_SHA='a'*40,GITHUB_REPOSITORY='Example/Owner',QUALIFIED_REF='owner:ci-1-1',
              QUALIFIED_ID='sha256:c',DOCKER_CONFIG=str(tmp_path/'login'),GH_TOKEN='fixture',
              GITHUB_ACTOR='fixture',PUSH_DIGEST='sha256:'+'e'*64,GITHUB_OUTPUT=str(tmp_path/'output'),GITHUB_STEP_SUMMARY=str(tmp_path/'summary'),CALLS=str(calls),
-             PULLS=str(tmp_path/'pulls'),IMAGETOOLS=str(tmp_path/'imagetools'),SHA_EXISTS='0',
+             PULLS=str(tmp_path/'pulls'),IMAGETOOLS=str(tmp_path/'imagetools'),SHA_LOOKUP='missing',SHA_PULL='',
              IMAGE_VARIANT=variant,GITHUB_EVENT_NAME=event,GITHUB_REF='refs/heads/main')
+    (tmp_path/'login').mkdir()
     result=subprocess.run(['bash','-c',_publish_fake()+(ROOT/'scripts/publish-test-container.sh').read_text()],env=env,capture_output=True,text=True)
     assert (result.returncode==0)==success,result.stderr
     assert calls.exists()==push
@@ -61,11 +84,42 @@ def test_publish_reuses_matching_immutable_sha_tag(tmp_path):
              QUALIFIED_ID='sha256:c',DOCKER_CONFIG=str(tmp_path/'login'),GH_TOKEN='fixture',
              GITHUB_ACTOR='fixture',PUSH_DIGEST='sha256:'+'e'*64,GITHUB_OUTPUT=str(tmp_path/'output'),
              GITHUB_STEP_SUMMARY=str(tmp_path/'summary'),CALLS=str(calls),
-             PULLS=str(tmp_path/'pulls'),IMAGETOOLS=str(tmp_path/'imagetools'),SHA_EXISTS='1',
+             PULLS=str(tmp_path/'pulls'),IMAGETOOLS=str(tmp_path/'imagetools'),SHA_LOOKUP='present',SHA_PULL='ok',
              IMAGE_VARIANT='runtime',GITHUB_EVENT_NAME='push',GITHUB_REF='refs/heads/main')
+    (tmp_path/'login').mkdir()
     result=subprocess.run(['bash','-c',_publish_fake()+(ROOT/'scripts/publish-test-container.sh').read_text()],env=env,capture_output=True,text=True)
     assert result.returncode==0,result.stderr
     assert not tmp_path.joinpath('imagetools').exists()
+
+
+def test_publish_refuses_immutable_conflict_before_latest_push(tmp_path):
+    calls=tmp_path/'calls'
+    env=dict(os.environ,LATEST_HEAD='a'*40,IMAGE_REVISION='a'*40,IMAGE_ID='sha256:other',
+             GITHUB_SHA='a'*40,GITHUB_REPOSITORY='Example/Owner',QUALIFIED_REF='owner:ci-1-1',
+             QUALIFIED_ID='sha256:c',DOCKER_CONFIG=str(tmp_path/'login'),GH_TOKEN='fixture',
+             GITHUB_ACTOR='fixture',PUSH_DIGEST='sha256:'+'e'*64,GITHUB_OUTPUT=str(tmp_path/'output'),
+             GITHUB_STEP_SUMMARY=str(tmp_path/'summary'),CALLS=str(calls),
+             PULLS=str(tmp_path/'pulls'),IMAGETOOLS=str(tmp_path/'imagetools'),SHA_LOOKUP='present',SHA_PULL='ok',
+             IMAGE_VARIANT='runtime',GITHUB_EVENT_NAME='push',GITHUB_REF='refs/heads/main')
+    (tmp_path/'login').mkdir()
+    result=subprocess.run(['bash','-c',_publish_fake()+(ROOT/'scripts/publish-test-container.sh').read_text()],env=env,capture_output=True,text=True)
+    assert result.returncode != 0
+    assert not calls.exists()
+
+
+def test_publish_fails_closed_on_transient_immutable_lookup(tmp_path):
+    calls=tmp_path/'calls'
+    env=dict(os.environ,LATEST_HEAD='a'*40,IMAGE_REVISION='a'*40,IMAGE_ID='sha256:c',
+             GITHUB_SHA='a'*40,GITHUB_REPOSITORY='Example/Owner',QUALIFIED_REF='owner:ci-1-1',
+             QUALIFIED_ID='sha256:c',DOCKER_CONFIG=str(tmp_path/'login'),GH_TOKEN='fixture',
+             GITHUB_ACTOR='fixture',PUSH_DIGEST='sha256:'+'e'*64,GITHUB_OUTPUT=str(tmp_path/'output'),
+             GITHUB_STEP_SUMMARY=str(tmp_path/'summary'),CALLS=str(calls),
+             PULLS=str(tmp_path/'pulls'),IMAGETOOLS=str(tmp_path/'imagetools'),SHA_LOOKUP='transient',SHA_PULL='',
+             IMAGE_VARIANT='runtime',GITHUB_EVENT_NAME='push',GITHUB_REF='refs/heads/main')
+    (tmp_path/'login').mkdir()
+    result=subprocess.run(['bash','-c',_publish_fake()+(ROOT/'scripts/publish-test-container.sh').read_text()],env=env,capture_output=True,text=True)
+    assert result.returncode != 0
+    assert not calls.exists()
 
 
 def test_no_artifact_publication_and_no_pr_registry_credentials():

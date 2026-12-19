@@ -62,6 +62,79 @@ class AzureRuntimeContract(unittest.TestCase):
         self.assertIn('$repository:latest', block)
         self.assertIn('$repository:test', block)
         self.assertIn('No registry tag matches the signed digest', block)
+        self.assertIn(
+            '"$candidate" == "$source" || "$candidate" == "$repository:sha-$revision"',
+            block,
+        )
+
+    def test_source_resolution_skips_nonmatching_moving_tags(self):
+        body = PUBLISH.split('          manifest_digest() {\n', 1)[1].split('          snapshot="$DOCKER_CONFIG/verified"', 1)[0]
+
+        def unindent(chunk):
+            return '\n'.join(
+                line[10:] if line.startswith('          ') else line for line in chunk.splitlines()
+            )
+
+        helper_chunk = body.split('          revision=$(printf', 1)[0].split('          ensure_version() {', 1)[0]
+        helpers = 'manifest_digest() {\n' + unindent(helper_chunk) + '\n'
+        chunk = '          input=""' + body.split('          input=""', 1)[1].split(
+            '          snapshot="$DOCKER_CONFIG/verified"', 1
+        )[0]
+        loop = unindent(chunk).replace('return 1', 'exit 1')
+        mock = r'''
+docker() {
+  case "$1 $2" in
+    'buildx imagetools')
+      [[ "$3" == inspect ]] || return 9
+      [[ "$6" == '{{printf "%s" .Manifest.Digest}}' ]] || return 8
+      ref="$4"
+      case "$ref" in
+        *:v1.2.3) STATUS=$VERSION_STATUS ;;
+        *:sha-*) STATUS=$SHA_STATUS ;;
+        *:latest) STATUS=$LATEST_STATUS ;;
+        *:test) STATUS=$TEST_STATUS ;;
+      esac
+      case "$STATUS" in
+        exact) printf '%s\n' "$DIGEST";;
+        drift) printf 'sha256:%064d\n' 2;;
+        missing) printf 'ERROR: %s: not found\n' "$ref" >&2; return 1;;
+      esac ;;
+    *) return 9;;
+  esac
+}
+'''
+        revision = 'a' * 40
+        digest = 'sha256:' + 'a' * 64
+        prelude = (
+            'source="ghcr.io/example/runtime:v1.2.3"\n'
+            'repository="ghcr.io/example/runtime"\n'
+            f'revision="{revision}"\n'
+            f'DIGEST="{digest}"\n'
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            scenarios = (
+                ('version_drift', 'drift', 'missing', 'missing', 'missing', False),
+                ('sha_drift', 'missing', 'drift', 'missing', 'missing', False),
+                ('latest_drift_test_match', 'missing', 'missing', 'drift', 'exact', True),
+                ('latest_drift_test_drift', 'missing', 'missing', 'drift', 'drift', False),
+            )
+            for name, version_status, sha_status, latest_status, test_status, success in scenarios:
+                with self.subTest(name=name):
+                    env = {
+                        'DIGEST': digest,
+                        'DOCKER_CONFIG': temp,
+                        'VERSION_STATUS': version_status,
+                        'SHA_STATUS': sha_status,
+                        'LATEST_STATUS': latest_status,
+                        'TEST_STATUS': test_status,
+                    }
+                    result = subprocess.run(
+                        ['bash', '-euo', 'pipefail', '-c',
+                         mock + helpers + prelude + loop + '\n[[ -n "$input" ]]'],
+                        env=env,
+                        capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual(result.returncode == 0, success, result.stderr)
 
     def test_version_copy_distinguishes_missing_drift_and_provider_failure(self):
         body = PUBLISH.split('          manifest_digest() {\n', 1)[1].split('          revision=$(printf', 1)[0]

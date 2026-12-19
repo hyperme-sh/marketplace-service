@@ -69,6 +69,7 @@ jobs:
           }
           manifest_missing() {
             local ref=$1 error
+            [[ -f "$DOCKER_CONFIG/lookup.err" ]] || return 1
             error=$(cat "$DOCKER_CONFIG/lookup.err")
             [[ "$error" == "ERROR: $ref: not found" || "$error" == "$ref: not found" ||
                "$error" == "no such manifest: $ref" || "$error" == "manifest unknown" ]]
@@ -94,8 +95,10 @@ jobs:
                 input="$candidate"
                 break
               fi
-              echo "Registry tag $candidate references a different digest" >&2
-              return 1
+              if [[ "$candidate" == "$source" || "$candidate" == "$repository:sha-$revision" ]]; then
+                echo "Registry tag $candidate references a different digest" >&2
+                return 1
+              fi
             elif ! manifest_missing "$candidate"; then
               echo 'Unable to establish the registry version tag state' >&2
               return 1
