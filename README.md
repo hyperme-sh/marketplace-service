@@ -62,8 +62,8 @@ wheels in fixture mode). Upstream Git requirements are not mutually consistent
 without that lock; reconciling their standalone package metadata is an unresolved
 prerequisite before any independently installable wheel distribution.
 
-Main qualifies and publishes the neutral runtime to the moving `runtime:test`
-and `core:test` GHCR channels.
+Main qualifies and publishes the neutral runtime to `runtime:latest`,
+`core:latest`, and immutable `sha-<revision>` GHCR tags.
 
 Container source archives, build records and recipient replacement instructions
 are described in [licenses/SOURCES.md](licenses/SOURCES.md). CI verifies exact
@@ -104,13 +104,14 @@ gh attestation verify runtime-release-manifest.json --repo hyperme-sh/marketplac
 
 Confirm that the manifest's `test_run_id` names a successful `package.yml`
 run for `source_sha`. For an authorized promotion, use
-`docker buildx imagetools inspect IMAGE:prod --format '{{printf "%s" .Manifest.Digest}}'`
-or the selected minor tag and repeat for `latest` in both registries. Each
-result must equal the signed manifest's `digest` for the promoted version.
-Deploy and pull using the selected tag.
+`docker buildx imagetools inspect IMAGE:vX.Y.Z --format '{{printf "%s" .Manifest.Digest}}'`
+and repeat for `latest` in both registries. Each result must equal the signed
+manifest's `digest` for the promoted version. Deploy and pull using the
+authorized version tag.
 
 ## Container image selection
 
-Container builds and CI select images by version or channel tag. CI checks
+Container builds and CI select images by explicit version tags (including
+`latest` on main). CI checks
 Dockerfiles, Compose files, and workflow image declarations for digest selectors.
 A resolved digest may be recorded as provenance.

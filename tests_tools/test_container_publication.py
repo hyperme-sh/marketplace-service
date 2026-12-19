@@ -7,6 +7,28 @@ import pytest
 
 ROOT=Path(__file__).resolve().parents[1]
 
+def _publish_fake(extra=''):
+    return '''
+gh() { printf '%s\\n' "$LATEST_HEAD"; }
+docker() {
+ case "$1 $2" in
+ 'image inspect')
+ if [[ "$*" == *org.opencontainers.image.revision* ]]; then printf '%s\\n' "$IMAGE_REVISION";
+ else printf '%s\\n' "$IMAGE_ID"; fi ;;
+ 'login '*) cat >/dev/null ;;
+ 'push '*) printf '%s\\n' "$2" >> "$CALLS"; printf 'latest: digest: %s size: 1\\n' "$PUSH_DIGEST" ;;
+ 'pull '*)
+ if [[ "$2" == *:sha-* && "$SHA_EXISTS" == 1 ]]; then printf '%s\\n' "$2" >> "$PULLS"; return 0; fi
+ if [[ "$2" == *:sha-* ]]; then return 1; fi
+ printf '%s\\n' "$2" >> "$PULLS"; return 0 ;;
+ 'buildx imagetools')
+ if [[ "$*" == *create* ]]; then printf '%s\\n' create >> "$IMAGETOOLS"; fi
+ printf '%s\\n' "$PUSH_DIGEST" ;;
+ *) : ;;
+ esac
+}
+''' + extra
+
 @pytest.mark.parametrize('variant', ['runtime', 'core'])
 @pytest.mark.parametrize('latest,revision,image_id,event,success,push',[
  ('b'*40,'a'*40,'sha256:c','push',True,False),
@@ -16,30 +38,34 @@ ROOT=Path(__file__).resolve().parents[1]
  ('a'*40,'a'*40,'sha256:c','pull_request',False,False),
 ])
 def test_publish_only_current_validated_main(tmp_path,variant,latest,revision,image_id,event,success,push):
-    fake='''
-gh() { printf '%s\\n' "$LATEST_HEAD"; }
-docker() {
- case "$1 $2" in
- 'image inspect')
- if [[ "$*" == *org.opencontainers.image.revision* ]]; then printf '%s\\n' "$IMAGE_REVISION";
- else printf '%s\\n' "$IMAGE_ID"; fi ;;
- 'login '*) cat >/dev/null ;;
- 'push '*) printf '%s\\n' "$2" >> "$CALLS"; printf 'test: digest: %s size: 1\\n' "$PUSH_DIGEST" ;;
- 'buildx imagetools') printf '%s\\n' "$PUSH_DIGEST" ;;
- *) : ;;
- esac
-}
-'''
     calls=tmp_path/'calls'
     env=dict(os.environ,LATEST_HEAD=latest,IMAGE_REVISION=revision,IMAGE_ID=image_id,
              GITHUB_SHA='a'*40,GITHUB_REPOSITORY='Example/Owner',QUALIFIED_REF='owner:ci-1-1',
              QUALIFIED_ID='sha256:c',DOCKER_CONFIG=str(tmp_path/'login'),GH_TOKEN='fixture',
              GITHUB_ACTOR='fixture',PUSH_DIGEST='sha256:'+'e'*64,GITHUB_OUTPUT=str(tmp_path/'output'),GITHUB_STEP_SUMMARY=str(tmp_path/'summary'),CALLS=str(calls),
+             PULLS=str(tmp_path/'pulls'),IMAGETOOLS=str(tmp_path/'imagetools'),SHA_EXISTS='0',
              IMAGE_VARIANT=variant,GITHUB_EVENT_NAME=event,GITHUB_REF='refs/heads/main')
-    result=subprocess.run(['bash','-c',fake+(ROOT/'scripts/publish-test-container.sh').read_text()],env=env,capture_output=True,text=True)
+    result=subprocess.run(['bash','-c',_publish_fake()+(ROOT/'scripts/publish-test-container.sh').read_text()],env=env,capture_output=True,text=True)
     assert (result.returncode==0)==success,result.stderr
     assert calls.exists()==push
-    if push:assert calls.read_text().strip()==f'ghcr.io/example/owner/{variant}:test'
+    if push:
+        assert calls.read_text().strip()==f'ghcr.io/example/owner/{variant}:latest'
+        assert tmp_path.joinpath('imagetools').exists()
+        assert 'create' in tmp_path.joinpath('imagetools').read_text()
+
+
+def test_publish_reuses_matching_immutable_sha_tag(tmp_path):
+    calls=tmp_path/'calls'
+    env=dict(os.environ,LATEST_HEAD='a'*40,IMAGE_REVISION='a'*40,IMAGE_ID='sha256:c',
+             GITHUB_SHA='a'*40,GITHUB_REPOSITORY='Example/Owner',QUALIFIED_REF='owner:ci-1-1',
+             QUALIFIED_ID='sha256:c',DOCKER_CONFIG=str(tmp_path/'login'),GH_TOKEN='fixture',
+             GITHUB_ACTOR='fixture',PUSH_DIGEST='sha256:'+'e'*64,GITHUB_OUTPUT=str(tmp_path/'output'),
+             GITHUB_STEP_SUMMARY=str(tmp_path/'summary'),CALLS=str(calls),
+             PULLS=str(tmp_path/'pulls'),IMAGETOOLS=str(tmp_path/'imagetools'),SHA_EXISTS='1',
+             IMAGE_VARIANT='runtime',GITHUB_EVENT_NAME='push',GITHUB_REF='refs/heads/main')
+    result=subprocess.run(['bash','-c',_publish_fake()+(ROOT/'scripts/publish-test-container.sh').read_text()],env=env,capture_output=True,text=True)
+    assert result.returncode==0,result.stderr
+    assert not tmp_path.joinpath('imagetools').exists()
 
 
 def test_no_artifact_publication_and_no_pr_registry_credentials():
@@ -93,3 +119,20 @@ def test_runtime_test_publishes_the_audited_neutral_image():
     qualified = workflow.index('QUALIFIED_REF=')
     publish = workflow.index('bash scripts/publish-test-container.sh')
     assert build < audit < qualified < publish
+
+
+def test_workflows_do_not_publish_environment_channel_tags():
+    banned=(':test',':prod',':staging',':dev')
+    promotion=(ROOT/'.github/workflows/publish-azure-runtime-image.yml').read_text()
+    assert ':test' in promotion
+    assert 'docker push' not in promotion
+    assert 'imagetools create' not in promotion
+    for path in (ROOT/'.github/workflows').glob('*.yml'):
+        if path.name == 'publish-azure-runtime-image.yml':
+            continue
+        text=path.read_text()
+        for marker in banned:
+            assert marker not in text, f'{path.name} still references {marker}'
+    script=(ROOT/'scripts/publish-test-container.sh').read_text()
+    for marker in banned:
+        assert marker not in script

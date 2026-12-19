@@ -3,7 +3,6 @@
 from pathlib import Path
 import subprocess
 import tempfile
-import textwrap
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,11 +55,19 @@ class AzureRuntimeContract(unittest.TestCase):
         self.assertIn('contents/pyproject.toml?ref=$revision', shared_checks)
         self.assertIn('"${VERSION_TAG#v}"', shared_checks)
 
+    def test_publication_resolves_historical_and_current_moving_tags(self):
+        block = PUBLISH.split('          revision=$(printf', 1)[1]
+        block = block.split('          snapshot="$DOCKER_CONFIG/verified"', 1)[0]
+        self.assertIn('$repository:sha-$revision', block)
+        self.assertIn('$repository:latest', block)
+        self.assertIn('$repository:test', block)
+        self.assertIn('No registry tag matches the signed digest', block)
+
     def test_version_copy_distinguishes_missing_drift_and_provider_failure(self):
-        definitions = PUBLISH.split('          manifest_digest() {\n', 1)[1]
-        definitions = definitions.split('          [[ "$(manifest_digest "$source")"', 1)[0]
-        script = textwrap.dedent('          manifest_digest() {\n' + definitions)
-        script = script.partition('input="$source"')[0]
+        body = PUBLISH.split('          manifest_digest() {\n', 1)[1].split('          revision=$(printf', 1)[0]
+        script = 'manifest_digest() {\n' + '\n'.join(
+            line[10:] if line.startswith('          ') else line for line in body.splitlines()
+        )
         mock = r'''
 docker() {
   case "$1 $2 $3" in
