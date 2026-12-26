@@ -18,7 +18,7 @@ class Actor(BaseModel):
 def setting(name):
     value = os.getenv(name, "").strip()
     if not value:
-        raise HTTPException(503, "Service configuration incomplete")
+        raise HTTPException(503, f"Missing {name}")
     return value
 
 

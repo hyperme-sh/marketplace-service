@@ -1,5 +1,6 @@
 # Plane-backed listing service
 
+[Startup consumers](https://github.com/hyperme-sh/docs/blob/main/architecture/startup-consumers.md) ·
 [Roadmap](https://github.com/hyperme-sh/docs/blob/main/planning/roadmap.md) ·
 [Plane contract](https://github.com/hyperme-sh/plane/pull/85)
 

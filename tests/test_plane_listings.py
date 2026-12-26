@@ -70,3 +70,11 @@ def test_create_requires_explicit_authorization(owners):
     respx.post("http://acl/api/v1/acl/enforce").mock(
         return_value=Response(200, json={"allow": "false"}))
     assert client.post(PATH, json=BODY).status_code == 403
+
+
+def test_missing_plane_binding_reports_setting(owners, monkeypatch):
+    client, _, _, identifier, _ = owners
+    monkeypatch.delenv("PLANE_MARKETPLACE_TOKEN")
+    response = client.get(PATH + "/" + identifier)
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Missing PLANE_MARKETPLACE_TOKEN"}
