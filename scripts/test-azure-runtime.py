@@ -40,6 +40,17 @@ class PublicationTests(unittest.TestCase):
             self.publish()
         copy.assert_called_once_with("docker-daemon:local", "acr:v0.1.2")
 
+    @patch.object(publisher, "exists", return_value=True)
+    @patch.object(publisher, "copy")
+    @patch.object(publisher, "command", side_effect=["v0.1.2\tmain", "main"])
+    def test_retry_never_promotes_an_unrelated_registry_copy(self, command, copy, exists):
+        with patch.object(publisher, "image_revision", return_value="other"):
+            self.publish()
+        self.assertEqual([item.args for item in copy.call_args_list], [
+            ("docker-daemon:local", "ghcr:latest"),
+            ("docker-daemon:local", "acr:latest"),
+        ])
+
     @patch.object(publisher, "exists", return_value=False)
     @patch.object(publisher, "copy", side_effect=RuntimeError("write failed"))
     @patch.object(publisher, "command", side_effect=["", ""])

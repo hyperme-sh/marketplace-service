@@ -24,7 +24,7 @@ def choose_tag(version, revision, tags):
 
 def exists(ref):
     result = subprocess.run(
-        ["skopeo", "inspect", "--authfile", authfile(), "--raw", "--", f"docker://{ref}"],
+        ["skopeo", "inspect", f"--authfile={authfile()}", "--raw", "--", f"docker://{ref}"],
         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, check=False,
     )
     if result.returncode == 0:
@@ -39,13 +39,13 @@ def authfile():
 
 
 def image_revision(ref):
-    return command("skopeo", "inspect", "--authfile", authfile(),
+    return command("skopeo", "inspect", f"--authfile={authfile()}",
                    "--format", '{{ index .Labels "org.opencontainers.image.revision" }}',
                    "--", f"docker://{ref}")
 
 
 def copy(source, destination):
-    command("skopeo", "copy", "--authfile", authfile(), "--all", source, f"docker://{destination}")
+    command("skopeo", "copy", f"--authfile={authfile()}", "--all", source, f"docker://{destination}")
 
 
 def publish(image, repositories, version, revision, repo):
@@ -61,7 +61,7 @@ def publish(image, repositories, version, revision, repo):
                 "-f", f"ref=refs/tags/{tag}", "-f", f"sha={revision}")
 
     source = f"docker-daemon:{image}"
-    if retry and not all(present):
+    if retry:
         # Reuse an existing copy only when its source revision is known.
         for ref, found in zip(refs, present):
             if found and image_revision(ref) == revision:
@@ -72,7 +72,7 @@ def publish(image, repositories, version, revision, repo):
             copy(source, ref)
     if command("gh", "api", f"repos/{repo}/git/ref/heads/main", "--jq", ".object.sha") == revision:
         for name in repositories:
-            copy(f"docker://{name}:{tag}", f"{name}:latest")
+            copy(source, f"{name}:latest")
     print(f"Published {tag} to {', '.join(repositories)}")
     return tag
 
