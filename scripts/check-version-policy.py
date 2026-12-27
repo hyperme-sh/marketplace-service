@@ -10,9 +10,9 @@ from pathlib import Path
 def check(root):
     manifest = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
     version = manifest["project"]["version"]
-    match = re.fullmatch(r"0\.([0-9]+)\.[0-9]+", version)
-    if not match or int(match[1]) >= 24:
-        raise ValueError(f"Expected 0.MINOR.PATCH below 0.24.0, got {version}")
+    match = re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version)
+    if not match:
+        raise ValueError(f"Expected MAJOR.MINOR.PATCH, got {version}")
 
 
 if __name__ == "__main__":

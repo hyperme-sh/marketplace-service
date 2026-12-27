@@ -94,3 +94,6 @@ Dockerfiles, Compose files, and workflow image declarations for digest selectors
 A resolved digest may be recorded as provenance.
 
 See [Plane-backed listing deployment](docs/features/plane-listings.md) for the scoped TEST runtime.
+
+Package versions use `MAJOR.MINOR.PATCH`. A PR may change the major or minor.
+Main allocates the next patch automatically.
