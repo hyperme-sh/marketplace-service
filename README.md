@@ -81,7 +81,8 @@ records describe earlier builds only; no separate source container is introduced
 Each push to `main` builds the runtime and allocates the next Git patch tag
 on the major.minor line declared in `pyproject.toml`. CI publishes that version
 to `ghcr.io/hyperme-sh/marketplace-service/runtime` and `<ACR_NAME>.azurecr.io/marketplace-service`. Only the current main revision advances `latest`.
-Retries reuse the Git tag and copy a missing version from the other registry.
+Retries keep existing versions. Missing versions and both current-main
+`latest` aliases are written from this run's checked local build.
 Registry write failures fail the run. Publication never depends on matching
 image digests. Infra polls for TEST updates and manages production separately.
 

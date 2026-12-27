@@ -38,12 +38,6 @@ def authfile():
     return str(Path(os.environ["DOCKER_CONFIG"]) / "config.json")
 
 
-def image_revision(ref):
-    return command("skopeo", "inspect", f"--authfile={authfile()}",
-                   "--format", '{{ index .Labels "org.opencontainers.image.revision" }}',
-                   "--", f"docker://{ref}")
-
-
 def copy(source, destination):
     command("skopeo", "copy", f"--authfile={authfile()}", "--all", source, f"docker://{destination}")
 
@@ -61,12 +55,6 @@ def publish(image, repositories, version, revision, repo):
                 "-f", f"ref=refs/tags/{tag}", "-f", f"sha={revision}")
 
     source = f"docker-archive:{image}"
-    if retry:
-        # Reuse an existing copy only when its source revision is known.
-        for ref, found in zip(refs, present):
-            if found and image_revision(ref) == revision:
-                source = f"docker://{ref}"
-                break
     for ref, found in zip(refs, present):
         if not found:
             copy(source, ref)

@@ -28,24 +28,21 @@ class PublicationTests(unittest.TestCase):
     @patch.object(publisher, "copy")
     @patch.object(publisher, "command", side_effect=["v0.1.2\tmain", "newer"])
     def test_retry_repairs_only_missing_copy(self, command, copy, exists):
-        with patch.object(publisher, "image_revision", return_value="main"):
-            self.publish()
-        copy.assert_called_once_with("docker://ghcr:v0.1.2", "acr:v0.1.2")
+        self.publish()
+        copy.assert_called_once_with("docker-archive:local", "acr:v0.1.2")
 
-    @patch.object(publisher, "exists", side_effect=[True, False])
+    @patch.object(publisher, "exists", side_effect=[False, True])
     @patch.object(publisher, "copy")
     @patch.object(publisher, "command", side_effect=["v0.1.2\tmain", "newer"])
-    def test_unrelated_retry_source_is_not_copied(self, command, copy, exists):
-        with patch.object(publisher, "image_revision", return_value="other"):
-            self.publish()
-        copy.assert_called_once_with("docker-archive:local", "acr:v0.1.2")
+    def test_retry_repairs_missing_ghcr_version(self, command, copy, exists):
+        self.publish()
+        copy.assert_called_once_with("docker-archive:local", "ghcr:v0.1.2")
 
     @patch.object(publisher, "exists", return_value=True)
     @patch.object(publisher, "copy")
     @patch.object(publisher, "command", side_effect=["v0.1.2\tmain", "main"])
-    def test_retry_never_promotes_an_unrelated_registry_copy(self, command, copy, exists):
-        with patch.object(publisher, "image_revision", return_value="other"):
-            self.publish()
+    def test_retry_refreshes_both_aliases_from_local_build(self, command, copy, exists):
+        self.publish()
         self.assertEqual([item.args for item in copy.call_args_list], [
             ("docker-archive:local", "ghcr:latest"),
             ("docker-archive:local", "acr:latest"),
