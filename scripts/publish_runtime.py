@@ -24,7 +24,7 @@ def choose_tag(version, revision, tags):
 
 def exists(ref):
     result = subprocess.run(
-        ["skopeo", "inspect", "--authfile", authfile(), "--raw", f"docker://{ref}"],
+        ["skopeo", "inspect", "--authfile", authfile(), "--raw", "--", f"docker://{ref}"],
         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, check=False,
     )
     if result.returncode == 0:
@@ -54,13 +54,10 @@ def publish(image, repositories, version, revision, repo):
         command("gh", "api", "--method", "POST", f"repos/{repo}/git/refs",
                 "-f", f"ref=refs/tags/{tag}", "-f", f"sha={revision}")
 
-    # A retry after a partial write uses the already published version.
-    source = next((f"docker://{ref}" for ref, found in zip(refs, present) if found),
-                  f"docker-daemon:{image}")
+    # Missing copies always come from this run's local build, including retries.
     for ref, found in zip(refs, present):
         if not found:
-            copy(source, ref)
-            source = f"docker://{ref}"
+            copy(f"docker-daemon:{image}", ref)
     if command("gh", "api", f"repos/{repo}/git/ref/heads/main", "--jq", ".object.sha") == revision:
         for name in repositories:
             copy(f"docker://{name}:{tag}", f"{name}:latest")

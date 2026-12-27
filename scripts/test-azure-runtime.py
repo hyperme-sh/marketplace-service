@@ -29,7 +29,7 @@ class PublicationTests(unittest.TestCase):
     @patch.object(publisher, "command", side_effect=["v0.1.2\tmain", "newer"])
     def test_retry_repairs_only_missing_copy(self, command, copy, exists):
         self.publish()
-        copy.assert_called_once_with("docker://ghcr:v0.1.2", "acr:v0.1.2")
+        copy.assert_called_once_with("docker-daemon:local", "acr:v0.1.2")
 
     @patch.object(publisher, "exists", return_value=False)
     @patch.object(publisher, "copy", side_effect=RuntimeError("write failed"))
