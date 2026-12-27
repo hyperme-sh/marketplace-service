@@ -38,6 +38,12 @@ def authfile():
     return str(Path(os.environ["DOCKER_CONFIG"]) / "config.json")
 
 
+def image_revision(ref):
+    return command("skopeo", "inspect", "--authfile", authfile(),
+                   "--format", '{{ index .Labels "org.opencontainers.image.revision" }}',
+                   "--", f"docker://{ref}")
+
+
 def copy(source, destination):
     command("skopeo", "copy", "--authfile", authfile(), "--all", source, f"docker://{destination}")
 
@@ -54,10 +60,16 @@ def publish(image, repositories, version, revision, repo):
         command("gh", "api", "--method", "POST", f"repos/{repo}/git/refs",
                 "-f", f"ref=refs/tags/{tag}", "-f", f"sha={revision}")
 
-    # Missing copies always come from this run's local build, including retries.
+    source = f"docker-daemon:{image}"
+    if retry and not all(present):
+        # Reuse an existing copy only when its source revision is known.
+        for ref, found in zip(refs, present):
+            if found and image_revision(ref) == revision:
+                source = f"docker://{ref}"
+                break
     for ref, found in zip(refs, present):
         if not found:
-            copy(f"docker-daemon:{image}", ref)
+            copy(source, ref)
     if command("gh", "api", f"repos/{repo}/git/ref/heads/main", "--jq", ".object.sha") == revision:
         for name in repositories:
             copy(f"docker://{name}:{tag}", f"{name}:latest")
