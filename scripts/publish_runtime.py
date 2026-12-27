@@ -2,7 +2,6 @@
 import os
 import re
 import subprocess
-import sys
 import tomllib
 from pathlib import Path
 
@@ -71,5 +70,7 @@ def publish(image, repositories, version, revision, repo):
 
 if __name__ == "__main__":
     package = tomllib.loads(Path("pyproject.toml").read_text())
-    publish(sys.argv[1], sys.argv[2:], package["project"]["version"],
+    server = os.environ["ACR_NAME"] + ".azurecr.io"
+    repositories = ["ghcr.io/hyperme-sh/marketplace-service/runtime", f"{server}/marketplace-service"]
+    publish(os.environ["LOCAL_IMAGE"], repositories, package["project"]["version"],
             os.environ["GITHUB_SHA"], os.environ["GITHUB_REPOSITORY"])
