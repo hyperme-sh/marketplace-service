@@ -115,3 +115,5 @@ Container builds and CI select images by explicit version tags (including
 `latest` on main). CI checks
 Dockerfiles, Compose files, and workflow image declarations for digest selectors.
 A resolved digest may be recorded as provenance.
+
+See [Plane-backed listing deployment](docs/features/plane-listings.md) for the scoped TEST runtime.
