@@ -63,7 +63,7 @@ without that lock; reconciling their standalone package metadata is an unresolve
 prerequisite before any independently installable wheel distribution.
 
 Main qualifies and publishes the neutral runtime to `runtime:latest`,
-`core:latest`, and immutable `sha-<revision>` GHCR tags.
+`core:latest`, and versioned runtime tags.
 
 Container source archives, build records and recipient replacement instructions
 are described in [licenses/SOURCES.md](licenses/SOURCES.md). CI verifies exact
@@ -76,38 +76,14 @@ Runtime builds do not download or bundle third-party source archives. Owner
 LICENSE/NOTICE and dependency legal texts remain in the image. Source-bundle
 records describe earlier builds only; no separate source container is introduced.
 
-## Verify an Azure runtime release
+## Automatic image publication
 
-The main-only **Publish the qualified runtime version to Azure** workflow
-publishes the qualified image under the authorized `vX.Y.Z` in the release
-registry. Supply the successful main `package.yml` run that qualified the version.
-The publisher records the signed manifest and portable Sigstore bundle in its
-successful run summary.
-
-Decode the value labeled `ACR manifest base64` with the command below. Save the
-**Verified Sigstore bundle** JSON block from the same run as
-`runtime-release-bundle.json`. Set `WORKFLOW_SHA` to the full commit SHA of that
-publishing workflow run. The manifest's `source_sha` identifies the image source.
-
-```sh
-printf '%s' "$MANIFEST_BASE64" | base64 -d > runtime-release-manifest.json
-gh attestation trusted-root --hostname github.com > trusted-root.jsonl
-repository_id=$(gh api repos/hyperme-sh/marketplace-service --jq '.id | tostring')
-gh attestation verify runtime-release-manifest.json --repo hyperme-sh/marketplace-service \
-  --bundle runtime-release-bundle.json --custom-trusted-root trusted-root.jsonl \
-  --signer-workflow hyperme-sh/marketplace-service/.github/workflows/publish-azure-runtime.yml \
-  --source-ref refs/heads/main --source-digest "$WORKFLOW_SHA" \
-  --signer-digest "$WORKFLOW_SHA" --format json |
-  jq -e --arg id "$repository_id" \
-    '[.[].verificationResult.signature.certificate.sourceRepositoryIdentifier] == [$id]'
-```
-
-Confirm that the manifest's `test_run_id` names a successful `package.yml`
-run for `source_sha`. For an authorized promotion, use
-`docker buildx imagetools inspect IMAGE:vX.Y.Z --format '{{printf "%s" .Manifest.Digest}}'`
-and repeat for `latest` in both registries. Each result must equal the signed
-manifest's `digest` for the promoted version. Deploy and pull using the
-authorized version tag.
+Each push to `main` builds the runtime and allocates the next Git patch tag
+on the major.minor line declared in `pyproject.toml`. CI publishes that version
+to `ghcr.io/hyperme-sh/marketplace-service/runtime` and `acrfybereus2cg47.azurecr.io/marketplace-service`. Only the current main revision advances `latest`.
+Retries reuse the Git tag and copy a missing version from the other registry.
+Registry write failures fail the run. Publication never depends on matching
+image digests. Infra polls for TEST updates and manages production separately.
 
 ## Container image selection
 

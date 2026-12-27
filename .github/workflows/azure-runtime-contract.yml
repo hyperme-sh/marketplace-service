@@ -4,16 +4,14 @@ on:
   pull_request:
     paths:
       - '.github/workflows/*'
-      - '.github/runtime-attestation/**'
       - 'scripts/test-azure-runtime.py'
-      - 'scripts/publish-test*'
+      - 'scripts/publish_runtime.py'
   push:
     branches: [main]
     paths:
       - '.github/workflows/*'
-      - '.github/runtime-attestation/**'
       - 'scripts/test-azure-runtime.py'
-      - 'scripts/publish-test*'
+      - 'scripts/publish_runtime.py'
 
 permissions:
   contents: read
