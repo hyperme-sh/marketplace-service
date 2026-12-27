@@ -3,15 +3,11 @@ on:
   workflow_call:
 permissions: {}
 jobs:
-  publish:
+  build:
     if: github.repository == 'hyperme-sh/marketplace-service' && github.event_name == 'push' && github.ref == 'refs/heads/main'
-    environment: acr-runtime-release
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
     permissions:
-      contents: write
-      packages: write
-      id-token: write
+      contents: read
     steps:
       - name: Prepare disposable runtime context
         run: |
@@ -33,8 +29,35 @@ jobs:
           docker build --network none --build-arg SOURCE_SHA="$GITHUB_SHA" -t "$image" "$RUNTIME_CONTEXT"
           docker run --rm --network none --entrypoint python "$image" -c 'import marketplace_service.app, uvicorn'
           bash scripts/check-distribution.sh --image "$image"
-          echo "QUALIFIED_REF=$image" >> "$GITHUB_ENV"
-          echo "QUALIFIED_ID=$(docker image inspect "$image" --format '{{.Id}}')" >> "$GITHUB_ENV"
+          docker save --output "$RUNNER_TEMP/runtime.tar" "$image"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: runtime-${{ github.sha }}
+          path: ${{ runner.temp }}/runtime.tar
+          overwrite: true
+      - name: Clean job-local files and image
+        if: always()
+        run: |
+          docker image rm "marketplace-service:ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "ghcr.io/${GITHUB_REPOSITORY,,}/runtime:latest" >/dev/null 2>&1 || true
+          test -z "${RUNTIME_CONTEXT:-}" || rm -rf -- "$RUNTIME_CONTEXT"
+  publish:
+    needs: build
+    if: github.repository == 'hyperme-sh/marketplace-service' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment: acr-runtime-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: runtime-${{ github.sha }}
+          path: ${{ runner.temp }}/runtime
       - name: Isolate registry credentials
         run: |
           echo "AZURE_CONFIG_DIR=$(mktemp -d "$RUNNER_TEMP/azure.XXXXXXXX")" >> "$GITHUB_ENV"
@@ -54,15 +77,10 @@ jobs:
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           az acr login --name "$ACR_NAME" --expose-token --query accessToken -o tsv |
             docker login "$server" -u 00000000-0000-0000-0000-000000000000 --password-stdin
-          image="$QUALIFIED_REF"
+          image="$RUNNER_TEMP/runtime/runtime.tar"
           LOCAL_IMAGE="$image" python3 scripts/publish_runtime.py
       - name: Remove isolated login files
         if: always()
         run: |
           if [[ "${DOCKER_CONFIG:-}" == "$RUNNER_TEMP"/docker.* ]]; then rm -rf -- "$DOCKER_CONFIG"; fi
           if [[ "${AZURE_CONFIG_DIR:-}" == "$RUNNER_TEMP"/azure.* ]]; then rm -rf -- "$AZURE_CONFIG_DIR"; fi
-      - name: Clean job-local files and image
-        if: always()
-        run: |
-          docker image rm "marketplace-service:ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "ghcr.io/${GITHUB_REPOSITORY,,}/runtime:latest" >/dev/null 2>&1 || true
-          test -z "${RUNTIME_CONTEXT:-}" || rm -rf -- "$RUNTIME_CONTEXT"

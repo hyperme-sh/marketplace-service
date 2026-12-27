@@ -38,7 +38,7 @@ class PublicationTests(unittest.TestCase):
     def test_unrelated_retry_source_is_not_copied(self, command, copy, exists):
         with patch.object(publisher, "image_revision", return_value="other"):
             self.publish()
-        copy.assert_called_once_with("docker-daemon:local", "acr:v0.1.2")
+        copy.assert_called_once_with("docker-archive:local", "acr:v0.1.2")
 
     @patch.object(publisher, "exists", return_value=True)
     @patch.object(publisher, "copy")
@@ -47,8 +47,8 @@ class PublicationTests(unittest.TestCase):
         with patch.object(publisher, "image_revision", return_value="other"):
             self.publish()
         self.assertEqual([item.args for item in copy.call_args_list], [
-            ("docker-daemon:local", "ghcr:latest"),
-            ("docker-daemon:local", "acr:latest"),
+            ("docker-archive:local", "ghcr:latest"),
+            ("docker-archive:local", "acr:latest"),
         ])
 
     @patch.object(publisher, "exists", return_value=False)
