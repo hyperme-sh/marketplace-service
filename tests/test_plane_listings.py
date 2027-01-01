@@ -6,6 +6,14 @@ import pytest
 import respx
 
 
+class Grant:
+    async def request(self, *, audience, scopes, request_id, deadline, send):
+        assert audience == "plane"
+        assert scopes == frozenset({"plane.marketplace.listings"})
+        assert request_id
+        return await send("service-test", request_id)
+
+
 @pytest.fixture
 def owners(monkeypatch):
     for name, value in {
@@ -15,6 +23,7 @@ def owners(monkeypatch):
     }.items():
         monkeypatch.setenv(name, value)
     monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setattr("marketplace_service.listings.service_client", Grant)
     from marketplace_service.app import create_app
     tenant, seller, identifier = [str(uuid4()) for _ in range(3)]
     headers = {"Authorization": "Bearer user-test", "X-Tenant-ID": tenant,
@@ -41,7 +50,7 @@ def test_repeat_create_and_read(owners):
                      "obj": "/marketplace/listings", "act": "create"}).mock(
         return_value=Response(200, json={"allow": True}))
     url = f"http://plane/api/v1/hypermesh/internal/marketplace/{tenant}/listings"
-    plane_headers = {"Authorization": "Bearer plane-test", "X-Tenant-ID": tenant}
+    plane_headers = {"Authorization": "Bearer service-test", "X-Tenant-ID": tenant}
     facts = ListingCreateBody(**BODY).model_dump(mode="json")
     result = dict(facts, tenant_id=tenant, id=identifier, seller_id=seller)
     create = respx.post(url, headers=plane_headers, json={
@@ -74,7 +83,12 @@ def test_create_requires_explicit_authorization(owners):
 
 def test_missing_plane_binding_reports_setting(owners, monkeypatch):
     client, _, _, identifier, _ = owners
-    monkeypatch.delenv("PLANE_MARKETPLACE_TOKEN")
+    from fastapi import HTTPException
+
+    def missing():
+        raise HTTPException(503, "Missing MARKETPLACE_PRIVATE_KEY")
+
+    monkeypatch.setattr("marketplace_service.listings.service_client", missing)
     response = client.get(PATH + "/" + identifier)
     assert response.status_code == 503
-    assert response.json() == {"detail": "Missing PLANE_MARKETPLACE_TOKEN"}
+    assert response.json() == {"detail": "Missing MARKETPLACE_PRIVATE_KEY"}

@@ -1,4 +1,5 @@
 """Plane-backed listing API. Authentication and ACL remain owner HTTP calls."""
+import asyncio
 import os
 from typing import Literal
 from uuid import UUID, uuid4
@@ -26,7 +27,20 @@ async def call(service, method, path, headers, **kwargs):
     base = setting(service).rstrip("/")
     try:
         async with httpx.AsyncClient(timeout=15, trust_env=False) as client:
-            response = await client.request(method, base + path, headers=headers, **kwargs)
+            if service == "HYPERMESH_PLANE_URL":
+                async def send(token, request_id):
+                    return await client.request(
+                        method, base + path, headers={**headers, "Authorization": "Bearer " + token,
+                                                       "X-Request-ID": request_id}, **kwargs,
+                    )
+
+                response = await service_client().request(
+                    audience="plane", scopes=frozenset({"plane.marketplace.listings"}),
+                    request_id=kwargs.get("json", {}).get("operation_id") or str(uuid4()),
+                    deadline=asyncio.get_running_loop().time() + 15, send=send,
+                )
+            else:
+                response = await client.request(method, base + path, headers=headers, **kwargs)
             if response.status_code in (400, 401, 403, 404, 409, 422):
                 raise HTTPException(response.status_code, "Owner rejected request")
             response.raise_for_status()
@@ -66,8 +80,7 @@ async def plane(actor, method, path="", **kwargs):
     return await call(
         "HYPERMESH_PLANE_URL", method,
         f"/api/v1/hypermesh/internal/marketplace/{actor.tenant_id}/listings{path}",
-        {"Authorization": "Bearer " + setting("PLANE_MARKETPLACE_TOKEN"),
-         "X-Tenant-ID": str(actor.tenant_id)}, **kwargs,
+        {"X-Tenant-ID": str(actor.tenant_id)}, **kwargs,
     )
 
 
@@ -149,3 +162,12 @@ def create_app():
         return page
 
     return app
+
+
+def service_client():
+    try:
+        from controlplane_identity.security.service_tokens import configured_client
+    except ImportError:
+        from fastapi import HTTPException
+        raise HTTPException(503, "Service token client unavailable") from None
+    return configured_client("svc-marketplace", "MARKETPLACE_PRIVATE_KEY")
