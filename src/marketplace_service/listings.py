@@ -41,6 +41,8 @@ async def call(service, method, path, headers, **kwargs):
                 )
             else:
                 response = await client.request(method, base + path, headers=headers, **kwargs)
+            if service == "HYPERMESH_PLANE_URL" and response.status_code == 503:
+                raise HTTPException(503, "Listing service unavailable")
             if response.status_code in (400, 401, 403, 404, 409, 422):
                 raise HTTPException(response.status_code, "Owner rejected request")
             response.raise_for_status()

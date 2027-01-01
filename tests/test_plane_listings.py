@@ -92,3 +92,10 @@ def test_missing_plane_binding_reports_setting(owners, monkeypatch):
     response = client.get(PATH + "/" + identifier)
     assert response.status_code == 503
     assert response.json() == {"detail": "Missing MARKETPLACE_PRIVATE_KEY"}
+
+
+def test_plane_identity_outage(owners):
+    client, tenant, _, identifier, _ = owners
+    path = f"http://plane/api/v1/hypermesh/internal/marketplace/{tenant}/listings/{identifier}"
+    respx.get(path).mock(return_value=Response(503))
+    assert client.get(PATH + "/" + identifier).status_code == 503
