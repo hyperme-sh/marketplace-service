@@ -16,11 +16,22 @@ PRIVATE_PARTS = {'.git', '.aws', '.azure', '.ssh', 'private-rules', 'review-data
 PRIVATE_VALUE = re.compile(r'(?<![a-z0-9-])(?:acrfyber[a-z0-9]{0,56}\.azurecr\.io|[a-z0-9-]{1,63}\.(?:privatelink\.[a-z0-9.-]|ts\.net))', re.I)
 
 
-# Import roots used by the service.
+# Internal distributions already have an owner check in git_inventory.
+# Resolve their import names from direct dependencies in the checkout.
+def direct_git_import(root):
+    project = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    package = root.replace("_", "-")
+    owner = PUBLIC_GIT.get(package)
+    if not owner or not project.is_file():
+        return False
+    dependencies = tomllib.loads(project.read_text())["project"]["dependencies"]
+    return any(dep.startswith(f"{package} @ git+https://github.com/{owner}.git@")
+               for dep in dependencies)
+
+
 REVIEWED_IMPORTS = frozenset("""
-api auth_service controlplane_accounting controlplane_api controlplane_db
-controlplane_events fastapi httpx marketplace_service psycopg pydantic
-spanopticon_models sqlalchemy starlette uvicorn
+api fastapi httpx marketplace_service psycopg pydantic
+sqlalchemy starlette uvicorn
 """.split())
 
 
@@ -34,7 +45,7 @@ def check_imports(data, name):
             continue
         for module in modules:
             root = module.split('.')[0]
-            if root not in sys.stdlib_module_names and root not in REVIEWED_IMPORTS:
+            if root not in sys.stdlib_module_names and root not in REVIEWED_IMPORTS and not direct_git_import(root):
                 raise ValueError(f'Unreviewed import {root} in {name}')
 
 
