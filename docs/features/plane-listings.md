@@ -6,8 +6,7 @@
 
 For the TEST listing deployment set MARKETPLACE_LISTINGS_ONLY=1 on the existing
 container. Bind AUTH_SERVICE_URL, ACL_SERVICE_URL and HYPERMESH_PLANE_URL to
-the respective service origins. Bind PLANE_MARKETPLACE_TOKEN only to Marketplace
-and Plane. The listing process needs no database configuration or migrations.
+the respective service origins. Use the [Marketplace service grant](plane.marketplace.listings.md) for Plane. The listing process needs no database configuration or migrations.
 
 The seller sends a bearer and X-Tenant-ID to POST /api/v1/marketplace/listings.
 Auth /auth/me must confirm the same tenant and ACL must allow creation for

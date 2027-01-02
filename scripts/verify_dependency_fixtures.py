@@ -37,7 +37,7 @@ def verify(root):
     expected_fixtures = set(locked) - PUBLIC_FETCH
     if len(records) != len(expected_fixtures) or {r['distribution'] for r in records} != expected_fixtures:
         raise ValueError('Fixture inventory differs from locked dependencies')
-    def references(requirements):
+    def references(requirements, *, transitive=False):
         children = set()
         for requirement in requirements:
             if 'git+' not in requirement: continue
@@ -49,6 +49,10 @@ def verify(root):
                     raise ValueError('Unsupported conditional dependency')
                 continue
             name, source = tagged_source(base)
+            if transitive and name == 'controlplane-identity':
+                for override in project['tool']['uv'].get('override-dependencies', []):
+                    if override.startswith(name + " @ "):
+                        _, source = tagged_source(override)
             if name not in locked or locked[name]['source']['git'].partition('#')[0] != source:
                 raise ValueError('Declared dependency differs from locked dependency')
             children.add(name)
@@ -82,7 +86,7 @@ def verify(root):
             declared = [r for r in info.get_all('Requires-Dist', []) if 'git+' in r]
             if declared != reviewed.get(name):
                 raise ValueError('Fixture dependency declarations differ from reviewed source')
-            graph[name] = references(info.get_all('Requires-Dist', []))
+            graph[name] = references(info.get_all('Requires-Dist', []), transitive=True)
         wheels.append(wheel.resolve())
     reached, pending = set(), list(roots)
     while pending:

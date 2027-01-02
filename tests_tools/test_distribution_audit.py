@@ -121,3 +121,9 @@ def test_python_bom_is_parsed_before_checking_imports(tmp_path):
     module.write_bytes(b'\xef\xbb\xbfimport example_provider\n')
     with pytest.raises(ValueError, match='Unreviewed import'):
         audit.check_tree(tmp_path, source=True)
+
+
+def test_direct_git_imports_use_project_and_owner():
+    audit.check_imports(b"from controlplane_identity.security import service_tokens", "listings.py")
+    with pytest.raises(ValueError, match="Unreviewed import"):
+        audit.check_imports(b"import operator_ban_store", "listings.py")
