@@ -5,6 +5,7 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 import httpx
+from controlplane_identity.security.service_tokens import configured_client
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from pydantic import BaseModel, ValidationError
 
@@ -167,9 +168,4 @@ def create_app():
 
 
 def service_client():
-    try:
-        from controlplane_identity.security.service_tokens import configured_client
-    except ImportError:
-        from fastapi import HTTPException
-        raise HTTPException(503, "Service token client unavailable") from None
     return configured_client("svc-marketplace", "MARKETPLACE_PRIVATE_KEY")
